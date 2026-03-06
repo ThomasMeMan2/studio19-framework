@@ -61,7 +61,7 @@ studio19-framework/
 # Clone of maak lokaal aan
 mkdir studio19-framework
 cd studio19-framework
-chmod +x new-project.sh
+bash new-project.sh beacon-news-digest 0
 
 # Push naar GitHub als privé repo
 git init

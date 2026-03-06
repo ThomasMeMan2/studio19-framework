@@ -1,34 +1,79 @@
 #!/bin/bash
 
 # Studio 19 — New Project Setup Script
-# Usage: ./new-project.sh <project-name> <level>
-# Level: 0, 1, or 2
-# Example: ./new-project.sh beacon-news-scraper 1
+# Fetches templates from GitHub and creates a new project locally
+#
+# Usage: bash new-project.sh <project-name> <level>
+# Level: 0 = quick automation / n8n workflow
+#        1 = client tool / small app
+#        2 = full application
+#
+# Example: bash new-project.sh harbour-data-enricher 0
 
 set -e
 
+# ── Config ────────────────────────────────────────────────────────────────────
+GITHUB_USER="ThomasMeMan2"
+FRAMEWORK_REPO="studio19-framework"
+GITHUB_RAW="https://raw.githubusercontent.com/${GITHUB_USER}/${FRAMEWORK_REPO}/main"
+
 PROJECT_NAME=${1:-"new-project"}
 LEVEL=${2:-0}
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="$(pwd)/$PROJECT_NAME"
 
 # Colors
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 YELLOW='\033[1;33m'
+RED='\033[0;31m'
 NC='\033[0m'
 
+# ── Helper ────────────────────────────────────────────────────────────────────
+fetch() {
+  local remote_path=$1
+  local local_path=$2
+  mkdir -p "$(dirname "$local_path")"
+  if ! curl -fsSL "${GITHUB_RAW}/${remote_path}" -o "$local_path" 2>/dev/null; then
+    echo -e "${RED}✗ Failed to fetch: ${remote_path}${NC}"
+    exit 1
+  fi
+  # Replace [Project Name] placeholder (works on both Linux and macOS)
+  sed -i "s/\[Project Name\]/${PROJECT_NAME}/g" "$local_path" 2>/dev/null || \
+  sed -i '' "s/\[Project Name\]/${PROJECT_NAME}/g" "$local_path" 2>/dev/null || true
+}
+
+# ── Start ─────────────────────────────────────────────────────────────────────
 echo -e "${BLUE}Studio 19 — Creating project: ${PROJECT_NAME} (Level ${LEVEL})${NC}"
 echo ""
 
-# Create directory structure
+if [ -d "$TARGET_DIR" ]; then
+  echo -e "${RED}Error: Directory '${PROJECT_NAME}' already exists.${NC}"
+  exit 1
+fi
+
 mkdir -p "$TARGET_DIR"/{docs,workflows,tools,.tmp}
 
-# Copy CLAUDE.md
-cp "$SCRIPT_DIR/CLAUDE.md" "$TARGET_DIR/CLAUDE.md"
+# ── Fetch from GitHub ─────────────────────────────────────────────────────────
+fetch "CLAUDE.md" "$TARGET_DIR/CLAUDE.md"
 echo -e "${GREEN}✓ CLAUDE.md${NC}"
 
-# Create .env and .env.example
+fetch "templates/tech-spec.md" "$TARGET_DIR/docs/tech-spec.md"
+echo -e "${GREEN}✓ docs/tech-spec.md${NC}"
+
+if [ "$LEVEL" -ge 1 ]; then
+  fetch "templates/architecture.md" "$TARGET_DIR/docs/architecture.md"
+  echo -e "${GREEN}✓ docs/architecture.md${NC}"
+fi
+
+if [ "$LEVEL" -ge 2 ]; then
+  fetch "templates/product-brief.md" "$TARGET_DIR/docs/product-brief.md"
+  echo -e "${GREEN}✓ docs/product-brief.md${NC}"
+fi
+
+fetch "templates/workflow.md" "$TARGET_DIR/workflows/example-workflow.md"
+echo -e "${GREEN}✓ workflows/example-workflow.md${NC}"
+
+# ── Create local files ────────────────────────────────────────────────────────
 cat > "$TARGET_DIR/.env.example" << 'EOF'
 # Copy this file to .env and fill in your values
 # NEVER commit .env to git
@@ -43,7 +88,6 @@ EOF
 cp "$TARGET_DIR/.env.example" "$TARGET_DIR/.env"
 echo -e "${GREEN}✓ .env + .env.example${NC}"
 
-# Create .gitignore
 cat > "$TARGET_DIR/.gitignore" << 'EOF'
 .env
 .tmp/
@@ -56,34 +100,10 @@ token.json
 EOF
 echo -e "${GREEN}✓ .gitignore${NC}"
 
-# Always create tech-spec.md (all levels)
-cp "$SCRIPT_DIR/templates/tech-spec.md" "$TARGET_DIR/docs/tech-spec.md"
-sed -i "s/\[Project Name\]/$PROJECT_NAME/g" "$TARGET_DIR/docs/tech-spec.md"
-echo -e "${GREEN}✓ docs/tech-spec.md${NC}"
-
-# Level 1+: add architecture.md
-if [ "$LEVEL" -ge 1 ]; then
-  cp "$SCRIPT_DIR/templates/architecture.md" "$TARGET_DIR/docs/architecture.md"
-  sed -i "s/\[Project Name\]/$PROJECT_NAME/g" "$TARGET_DIR/docs/architecture.md"
-  echo -e "${GREEN}✓ docs/architecture.md${NC}"
-fi
-
-# Level 2+: add product-brief.md
-if [ "$LEVEL" -ge 2 ]; then
-  cp "$SCRIPT_DIR/templates/product-brief.md" "$TARGET_DIR/docs/product-brief.md"
-  sed -i "s/\[Project Name\]/$PROJECT_NAME/g" "$TARGET_DIR/docs/product-brief.md"
-  echo -e "${GREEN}✓ docs/product-brief.md${NC}"
-fi
-
-# Create example workflow
-cp "$SCRIPT_DIR/templates/workflow.md" "$TARGET_DIR/workflows/example-workflow.md"
-echo -e "${GREEN}✓ workflows/example-workflow.md${NC}"
-
-# Create README
 cat > "$TARGET_DIR/README.md" << EOF
-# $PROJECT_NAME
+# ${PROJECT_NAME}
 
-> Studio 19 project — Level $LEVEL
+> Studio 19 project — Level ${LEVEL}
 
 ## Quick Start
 
@@ -92,11 +112,11 @@ cp .env.example .env
 # Fill in .env with your API keys
 \`\`\`
 
-## Project Level: $LEVEL
+## Checklist
 
-$([ "$LEVEL" -ge 2 ] && echo "- [ ] \`docs/product-brief.md\` — complete before tech spec" || echo "")
+$([ "$LEVEL" -ge 2 ] && echo "- [ ] \`docs/product-brief.md\` — complete before tech spec")
 - [ ] \`docs/tech-spec.md\` — define requirements before building
-$([ "$LEVEL" -ge 1 ] && echo "- [ ] \`docs/architecture.md\` — define system design before coding" || echo "")
+$([ "$LEVEL" -ge 1 ] && echo "- [ ] \`docs/architecture.md\` — define system design before coding")
 - [ ] \`workflows/\` — add workflow MDs for each task type
 - [ ] \`tools/\` — add Python scripts for deterministic execution
 
@@ -111,35 +131,25 @@ tools/        # Python scripts
 EOF
 echo -e "${GREEN}✓ README.md${NC}"
 
-# Initialize git
-cd "$TARGET_DIR"
-git init -q
-git add .
-git commit -q -m "Initial project structure — Studio 19 Framework (Level $LEVEL)"
-
-echo ""
-echo -e "${GREEN}✓ Git repository initialized${NC}"
+# ── Done ──────────────────────────────────────────────────────────────────────
 echo ""
 echo -e "${BLUE}Project ready at: ${TARGET_DIR}${NC}"
 echo ""
 echo -e "${YELLOW}Next steps:${NC}"
 
 if [ "$LEVEL" -ge 2 ]; then
-  echo "  1. Open in Claude Code"
+  echo "  1. Open ${PROJECT_NAME}/ in Claude Code"
   echo "  2. Set Plan Mode ON"
-  echo "  3. Say: 'Read CLAUDE.md, then help me complete docs/product-brief.md for this project: [describe your idea]'"
-  echo "  4. After product brief: complete docs/tech-spec.md"
-  echo "  5. After tech spec: complete docs/architecture.md"
-  echo "  6. Switch to Edit Automatically and start building"
+  echo "  3. Say: 'Read CLAUDE.md, then help me complete docs/product-brief.md for: [describe your idea]'"
+  echo "  4. product-brief → tech-spec → architecture → build"
 elif [ "$LEVEL" -eq 1 ]; then
-  echo "  1. Open in Claude Code"
+  echo "  1. Open ${PROJECT_NAME}/ in Claude Code"
   echo "  2. Set Plan Mode ON"
-  echo "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for this project: [describe your idea]'"
-  echo "  4. After tech spec: complete docs/architecture.md"
-  echo "  5. Switch to Edit Automatically and start building"
+  echo "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for: [describe your idea]'"
+  echo "  4. tech-spec → architecture → build"
 else
-  echo "  1. Open in Claude Code"
+  echo "  1. Open ${PROJECT_NAME}/ in Claude Code"
   echo "  2. Set Plan Mode ON"
-  echo "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for this project: [describe your idea]'"
-  echo "  4. Switch to Bypass Permissions and build"
+  echo "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for: [describe your idea]'"
+  echo "  4. tech-spec → build"
 fi
