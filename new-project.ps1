@@ -1,12 +1,12 @@
-# Studio 19 — New Project Setup Script (PowerShell)
+# Studio 19 - New Project Setup Script (PowerShell)
 # Fetches templates from GitHub and creates a new project locally
 #
-# Usage: .\new-project.ps1 <project-name> <level>
+# Usage: & "path\to\new-project.ps1" <project-name> <level>
 # Level: 0 = quick automation / n8n workflow
 #        1 = client tool / small app
 #        2 = full application
 #
-# Example: .\new-project.ps1 harbour-data-enricher 0
+# Example: & "C:\Users\thoma\studio19-framework\new-project.ps1" harbour-data-enricher 0
 
 param(
     [Parameter(Mandatory=$true)]
@@ -16,35 +16,36 @@ param(
     [int]$Level = 0
 )
 
-# ── Config ────────────────────────────────────────────────────────────────────
+# Config
 $GithubUser = "ThomasMeMan2"
 $FrameworkRepo = "studio19-framework"
 $GithubRaw = "https://raw.githubusercontent.com/$GithubUser/$FrameworkRepo/main"
 $TargetDir = Join-Path (Get-Location) $ProjectName
+$GlobalEnvFile = Join-Path $env:USERPROFILE ".studio19.env"
 
-# ── Colors ────────────────────────────────────────────────────────────────────
-function Write-Green  { param($msg) Write-Host "✓ $msg" -ForegroundColor Green }
+# Helpers
+function Write-Green  { param($msg) Write-Host "OK $msg" -ForegroundColor Green }
 function Write-Blue   { param($msg) Write-Host $msg -ForegroundColor Cyan }
 function Write-Yellow { param($msg) Write-Host $msg -ForegroundColor Yellow }
-function Write-Red    { param($msg) Write-Host "✗ $msg" -ForegroundColor Red }
+function Write-Red    { param($msg) Write-Host "ERROR: $msg" -ForegroundColor Red }
 
-# ── Helper ────────────────────────────────────────────────────────────────────
 function Fetch-File {
     param($RemotePath, $LocalPath)
     $dir = Split-Path $LocalPath -Parent
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     try {
         Invoke-WebRequest -Uri "$GithubRaw/$RemotePath" -OutFile $LocalPath -UseBasicParsing
-        # Replace [Project Name] placeholder
-        (Get-Content $LocalPath -Raw) -replace '\[Project Name\]', $ProjectName | Set-Content $LocalPath -NoNewline
+        $content = Get-Content $LocalPath -Raw
+        $content = $content -replace '\[Project Name\]', $ProjectName
+        Set-Content -Path $LocalPath -Value $content -NoNewline
     } catch {
         Write-Red "Failed to fetch: $RemotePath"
         exit 1
     }
 }
 
-# ── Start ─────────────────────────────────────────────────────────────────────
-Write-Blue "Studio 19 — Creating project: $ProjectName (Level $Level)"
+# Start
+Write-Blue "Studio 19 - Creating project: $ProjectName (Level $Level)"
 Write-Host ""
 
 if (Test-Path $TargetDir) {
@@ -53,11 +54,11 @@ if (Test-Path $TargetDir) {
 }
 
 # Create folder structure
-@("docs", "workflows", "tools", ".tmp") | ForEach-Object {
-    New-Item -ItemType Directory -Path (Join-Path $TargetDir $_) -Force | Out-Null
+foreach ($folder in @("docs", "workflows", "tools", ".tmp")) {
+    New-Item -ItemType Directory -Path (Join-Path $TargetDir $folder) -Force | Out-Null
 }
 
-# ── Fetch from GitHub ─────────────────────────────────────────────────────────
+# Fetch from GitHub
 Fetch-File "CLAUDE.md" "$TargetDir\CLAUDE.md"
 Write-Green "CLAUDE.md"
 
@@ -77,22 +78,32 @@ if ($Level -ge 2) {
 Fetch-File "templates/workflow.md" "$TargetDir\workflows\example-workflow.md"
 Write-Green "workflows/example-workflow.md"
 
-# ── Create local files ────────────────────────────────────────────────────────
-@"
+# Create .env.example (always empty/placeholder)
+$envExample = @"
 # Copy this file to .env and fill in your values
 # NEVER commit .env to git
 
 ANTHROPIC_API_KEY=
 N8N_API_KEY=
-N8N_BASE_URL=http://localhost:5678
+N8N_BASE_URL=
 
 # Add project-specific keys below
-"@ | Set-Content "$TargetDir\.env.example"
+"@
+Set-Content "$TargetDir\.env.example" $envExample
 
-Copy-Item "$TargetDir\.env.example" "$TargetDir\.env"
-Write-Green ".env + .env.example"
+# Create .env - load from global ~/.studio19.env if it exists
+if (Test-Path $GlobalEnvFile) {
+    Copy-Item $GlobalEnvFile "$TargetDir\.env"
+    Write-Green ".env (loaded from ~/.studio19.env)"
+} else {
+    Copy-Item "$TargetDir\.env.example" "$TargetDir\.env"
+    Write-Yellow ".env created (empty - no ~/.studio19.env found)"
+    Write-Host "         Tip: create $GlobalEnvFile with your default API keys"
+}
+Write-Green ".env.example"
 
-@"
+# Create .gitignore
+$gitignore = @"
 .env
 .tmp/
 __pycache__/
@@ -101,61 +112,34 @@ __pycache__/
 node_modules/
 credentials.json
 token.json
-"@ | Set-Content "$TargetDir\.gitignore"
+"@
+Set-Content "$TargetDir\.gitignore" $gitignore
 Write-Green ".gitignore"
 
-$checklist = "- [ ] ``docs/tech-spec.md`` — define requirements before building"
-if ($Level -ge 2) { $checklist = "- [ ] ``docs/product-brief.md`` — complete before tech spec`n$checklist" }
-if ($Level -ge 1) { $checklist += "`n- [ ] ``docs/architecture.md`` — define system design before coding" }
-
-@"
-# $ProjectName
-
-> Studio 19 project — Level $Level
-
-## Quick Start
-
-``````
-cp .env.example .env
-# Fill in .env with your API keys
-``````
-
-## Checklist
-
-$checklist
-- [ ] ``workflows/`` — add workflow MDs for each task type
-- [ ] ``tools/`` — add Python scripts for deterministic execution
-
-## Structure
-
-``````
-docs/         # Specs and architecture (source of truth)
-workflows/    # Markdown SOPs
-tools/        # Python scripts
-.tmp/         # Temporary files (disposable)
-``````
-"@ | Set-Content "$TargetDir\README.md"
+# Create README
+$readme = "# $ProjectName`n`n> Studio 19 project - Level $Level`n`n## Checklist`n`n"
+if ($Level -ge 2) { $readme += "- [ ] docs/product-brief.md`n" }
+$readme += "- [ ] docs/tech-spec.md`n"
+if ($Level -ge 1) { $readme += "- [ ] docs/architecture.md`n" }
+$readme += "- [ ] workflows/`n- [ ] tools/`n"
+Set-Content "$TargetDir\README.md" $readme
 Write-Green "README.md"
 
-# ── Done ──────────────────────────────────────────────────────────────────────
+# Done
 Write-Host ""
 Write-Blue "Project ready at: $TargetDir"
 Write-Host ""
 Write-Yellow "Next steps:"
+Write-Host "  1. Open $ProjectName/ in Claude Code"
+Write-Host "  2. Set Plan Mode ON"
 
 if ($Level -ge 2) {
-    Write-Host "  1. Open $ProjectName/ in Claude Code"
-    Write-Host "  2. Set Plan Mode ON"
-    Write-Host "  3. Say: 'Read CLAUDE.md, then help me complete docs/product-brief.md for: [describe your idea]'"
+    Write-Host "  3. Say: 'Read CLAUDE.md, then help me complete docs/product-brief.md for: [your idea]'"
     Write-Host "  4. product-brief -> tech-spec -> architecture -> build"
 } elseif ($Level -eq 1) {
-    Write-Host "  1. Open $ProjectName/ in Claude Code"
-    Write-Host "  2. Set Plan Mode ON"
-    Write-Host "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for: [describe your idea]'"
+    Write-Host "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for: [your idea]'"
     Write-Host "  4. tech-spec -> architecture -> build"
 } else {
-    Write-Host "  1. Open $ProjectName/ in Claude Code"
-    Write-Host "  2. Set Plan Mode ON"
-    Write-Host "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for: [describe your idea]'"
+    Write-Host "  3. Say: 'Read CLAUDE.md, then help me complete docs/tech-spec.md for: [your idea]'"
     Write-Host "  4. tech-spec -> build"
 }
