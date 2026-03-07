@@ -21,7 +21,7 @@ $GithubUser = "ThomasMeMan2"
 $FrameworkRepo = "studio19-framework"
 $GithubRaw = "https://raw.githubusercontent.com/$GithubUser/$FrameworkRepo/main"
 $TargetDir = Join-Path (Get-Location) $ProjectName
-$GlobalEnvFile = Join-Path $env:USERPROFILE ".studio19.env"
+$GlobalEnvFile = Join-Path $env:USERPROFILE ".studio19\.env"
 
 # Helpers
 function Write-Green  { param($msg) Write-Host "OK $msg" -ForegroundColor Green }
@@ -29,17 +29,32 @@ function Write-Blue   { param($msg) Write-Host $msg -ForegroundColor Cyan }
 function Write-Yellow { param($msg) Write-Host $msg -ForegroundColor Yellow }
 function Write-Red    { param($msg) Write-Host "ERROR: $msg" -ForegroundColor Red }
 
+# Load global env file and return value for a key
+function Get-EnvValue {
+    param($Key)
+    if (Test-Path $GlobalEnvFile) {
+        $line = Get-Content $GlobalEnvFile | Where-Object { $_ -match "^$Key=" }
+        if ($line) { return $line.Split('=', 2)[1] }
+    }
+    return $null
+}
+
 function Fetch-File {
     param($RemotePath, $LocalPath)
     $dir = Split-Path $LocalPath -Parent
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    
+    $token = Get-EnvValue "GITHUB_TOKEN"
+    $headers = @{}
+    if ($token) { $headers["Authorization"] = "token $token" }
+    
     try {
-        Invoke-WebRequest -Uri "$GithubRaw/$RemotePath" -OutFile $LocalPath -UseBasicParsing
+        Invoke-WebRequest -Uri "$GithubRaw/$RemotePath" -OutFile $LocalPath -UseBasicParsing -Headers $headers
         $content = Get-Content $LocalPath -Raw
         $content = $content -replace '\[Project Name\]', $ProjectName
         Set-Content -Path $LocalPath -Value $content -NoNewline
     } catch {
-        Write-Red "Failed to fetch: $RemotePath"
+        Write-Red "Failed to fetch: $RemotePath ($_)"
         exit 1
     }
 }
@@ -90,17 +105,16 @@ N8N_BASE_URL=
 # Add project-specific keys below
 "@
 Set-Content "$TargetDir\.env.example" $envExample
+Write-Green ".env.example"
 
-# Create .env - load from global ~/.studio19.env if it exists
+# Create .env - load from global ~/.studio19/.env if it exists
 if (Test-Path $GlobalEnvFile) {
     Copy-Item $GlobalEnvFile "$TargetDir\.env"
-    Write-Green ".env (loaded from ~/.studio19.env)"
+    Write-Green ".env (loaded from ~/.studio19/.env)"
 } else {
     Copy-Item "$TargetDir\.env.example" "$TargetDir\.env"
-    Write-Yellow ".env created (empty - no ~/.studio19.env found)"
-    Write-Host "         Tip: create $GlobalEnvFile with your default API keys"
+    Write-Yellow ".env created (empty - no ~/.studio19/.env found)"
 }
-Write-Green ".env.example"
 
 # Create .gitignore
 $gitignore = @"
