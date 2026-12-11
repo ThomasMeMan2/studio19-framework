@@ -3,6 +3,7 @@
 # 
 # Usage:
 #   .\new-studio19-project.ps1 -Name "harbour-funding-portal" -Client "The Harbour" -Level 1 -Description "Investor campaign portal"
+#   Optioneel: -Stack python of -Stack node zet .github\workflows\ci.yml klaar.
 
 param(
     [Parameter(Mandatory=$true)]
@@ -19,7 +20,12 @@ param(
     [string]$Description = "",
     
     [Parameter(Mandatory=$false)]
-    [string]$BasePath = "C:\Users\thoma\Projects\Claude Code"
+    [string]$BasePath = "C:\Users\thoma\Projects\Claude Code",
+
+    # CI-sjabloon uit $HOME\ai-os\patronen\ci\: python of node. Leeg = overslaan.
+    [Parameter(Mandatory=$false)]
+    [ValidateSet("python", "node")]
+    [string]$Stack = ""
 )
 
 # Geen "Stop" - git native commands schrijven warnings naar stderr
@@ -186,6 +192,26 @@ Zie section 8 van docs/prd.md
 "@
 
 $claudeMdContent | Set-Content -Path "CLAUDE.md" -Encoding utf8
+
+# 5b. CI-sjabloon (python of node), anders overslaan met een melding
+$ciStack = $Stack
+if (-not $ciStack) {
+    if ((Test-Path "pyproject.toml") -or (Test-Path "requirements.txt")) { $ciStack = "python" }
+    elseif (Test-Path "package.json") { $ciStack = "node" }
+}
+if ($ciStack) {
+    $ciTemplate = Join-Path $HOME "ai-os\patronen\ci\$ciStack.yml"
+    if (Test-Path $ciTemplate) {
+        Write-Host "-> CI-sjabloon ($ciStack) naar .github\workflows\ci.yml" -ForegroundColor Cyan
+        New-Item -Path ".github\workflows" -ItemType Directory -Force | Out-Null
+        Copy-Item -Path $ciTemplate -Destination ".github\workflows\ci.yml"
+    } else {
+        Write-Host "CI-sjabloon niet gevonden: $ciTemplate. CI overgeslagen." -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "Geen stack bekend (geen -Stack, pyproject.toml, requirements.txt of package.json): CI overgeslagen." -ForegroundColor Yellow
+    Write-Host "   Later toevoegen: kopieer een sjabloon uit $HOME\ai-os\patronen\ci\ naar .github\workflows\ci.yml" -ForegroundColor Yellow
+}
 
 # 6. Eerste commit (warnings naar null, exit code check)
 Write-Host "-> Initial commit" -ForegroundColor Cyan
